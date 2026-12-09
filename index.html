@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>粒子星球 · 手势交互</title>
+    <style>
+        /* ===== 全局与暗色主题 ===== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #08080a;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            color: #e8e8ed;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+        }
+
+        /* ===== 极简 UI 覆盖层 ===== */
+        .ui-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 28px 32px;
+        }
+
+        .ui-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .brand {
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.28em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.45);
+            user-select: none;
+            line-height: 1.5;
+        }
+
+        .brand span {
+            display: block;
+            font-weight: 400;
+            letter-spacing: 0.12em;
+            color: rgba(255, 255, 255, 0.2);
+            font-size: 10px;
+            margin-top: 2px;
+        }
+
+        .status-dot {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 10px;
+            letter-spacing: 0.08em;
+            color: rgba(255, 255, 255, 0.3);
+        }
+
+        .status-dot .dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: #3a3a40;
+            transition: background 0.4s ease;
+        }
+
+        .status-dot.active .dot {
+            background: #6ee7b7;
+            box-shadow: 0 0 8px rgba(110, 231, 183, 0.7);
+        }
+
+        /* ===== 底部手势提示 ===== */
+        .ui-bottom {
+            display: flex;
+            justify-content: center;
+        }
+
+        .gesture-hint {
+            display: flex;
+            gap: 24px;
+            pointer-events: none;
+            padding: 12px 24px;
+            background: rgba(14, 14, 18, 0.6);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 100px;
+            transition: opacity 0.5s ease;
+        }
+
+        .gesture-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 10px;
+            letter-spacing: 0.06em;
+            color: rgba(255, 255, 255, 0.4);
+            white-space: nowrap;
+        }
+
+        .gesture-item .icon {
+            font-size: 15px;
+            line-height: 1;
+            opacity: 0.7;
+        }
+
+        .gesture-item.active {
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        .gesture-item.active .icon {
+            opacity: 1;
+        }
+
+        /* ===== 视频预览（隐蔽小窗） ===== */
+        .cam-preview {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            width: 120px;
+            height: 90px;
+            border-radius: 10px;
+            overflow: hidden;
+            z-index: 20;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            opacity: 0.35;
+            transition: opacity 0.4s ease;
+            pointer-events: none;
+        }
+
+        .cam-preview:hover {
+            opacity: 0.8;
+        }
+
+        .cam-preview video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        /* ===== 加载与错误 ===== */
+        .loading-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            background: #08080a;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            transition: opacity 0.8s ease, visibility 0.8s;
+        }
+
+        .loading-screen.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .loader-ring {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.06);
+            border-top-color: rgba(255, 255, 255, 0.6);
+            animation: spin 0.9s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            font-size: 11px;
+            letter-spacing: 0.16em;
+            color: rgba(255, 255, 255, 0.3);
+            text-transform: uppercase;
+            text-align: center;
+            max-width: 280px;
+            line-height: 1.8;
+        }
+
+        .loading-text.error {
+            color: #f87171;
+        }
+
+        @media (max-width: 600px) {
+            .ui-overlay { padding: 20px; }
+            .gesture-hint { gap: 14px; padding: 10px 16px; }
+            .gesture-item { font-size: 9px; }
+            .cam-preview { width: 90px; height: 68px; bottom: 16px; right: 16px; }
+            .brand { font-size: 10px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 加载屏 -->
+    <div class="loading-screen" id="loadingScreen">
+        <div class="loader-ring"></div>
+        <div class="loading-text" id="loadingText">正在初始化粒子星球…</div>
+    </div>
+
+    <!-- Three.js 画布容器 -->
+    <div id="canvas-container"></div>
+
+    <!-- 隐蔽摄像头预览 -->
+    <div class="cam-preview">
+        <video id="inputVideo" autoplay playsinline muted></video>
+    </div>
+
+    <!-- 极简 UI -->
+    <div class="ui-overlay">
+        <div class="ui-top">
+            <div class="brand">
+                PARTICLE SPHERE
+                <span>手势交互 · 粒子星球</span>
+            </div>
+            <div class="status-dot" id="statusIndicator">
+                <span class="dot"></span>
+                <span id="statusText">等待摄像头</span>
+            </div>
+        </div>
+
+        <div class="ui-bottom">
+            <div class="gesture-hint" id="gestureHint">
+                <div class="gesture-item" data-gesture="rotate">
+                    <span class="icon">⟳</span>
+                    <span>旋转手腕 · 旋转星球</span>
+                </div>
+                <div class="gesture-item" data-gesture="fist">
+                    <span class="icon">✊</span>
+                    <span>握拳拉远 · 远离星球</span>
+                </div>
+                <div class="gesture-item" data-gesture="open">
+                    <span class="icon">✋</span>
+                    <span>张开靠近 · 飞向星球</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- 外部库：Three.js 与 MediaPipe Hands（CDN 常规脚本引入）      -->
+    <!-- ============================================================ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <!-- MediaPipe Hands：通过 CDN 加载，全局暴露 `Hands` 变量 -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js"></script>
+    <!-- Camera Utils：用于从 video 元素循环取帧 -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1640029074/camera_utils.js"></script>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // ============================================================
+            // 1. 常量与全局状态
+            // ============================================================
+
+            const CAMERA_MIN_DISTANCE = 4.2;     // 相机距星球中心的最小距离
+            const CAMERA_MAX_DISTANCE = 26.0;    // 最大距离（握拳拉远上限）
+            const BASE_DISTANCE = 12.0;          // 初始距离
+
+            // 星球
+            const SPHERE_RADIUS = 3.2;
+            const SPHERE_PARTICLE_COUNT = 22000; // 球体粒子数
+            const SPHERE_SURFACE_RATIO = 0.72;   // 聚集在球面的比例（其余散在内部/外部）
+
+            // 星环
+            const RING_INNER_RADIUS = 4.6;
+            const RING_OUTER_RADIUS = 6.8;
+            const RING_PARTICLE_COUNT = 12000;
+            const RING_THICKNESS = 0.35;
+
+            // 手势平滑
+            const ROTATION_LERP = 0.08;          // 旋转缓动系数
+            const ZOOM_LERP = 0.06;              // 距离缓动系数
+
+            // 全局变量
+            let scene, camera, renderer;
+            let spherePoints, ringGroup;
+            let clock;
+            let hands;                           // MediaPipe Hands 实例
+            let cameraUtils;                     // MediaPipe Camera 实例
+            let videoElement;
+
+            // 手势状态
+            let handPresent = false;
+            let currentRoll = 0;                 // 当前手部旋转角度（弧度）
+            let targetRollOffset = 0;            // 累积的旋转偏移
+            let isFist = false;
+            let isOpen = false;
+            let fistStrength = 0;                // 0~1 握拳强度
+            let openStrength = 0;                // 0~1 张开强度
+
+            // 相机距离控制
+            let targetDistance = BASE_DISTANCE;
+            let currentDistance = BASE_DISTANCE;
+
+            // 缓动后的旋转
+            let smoothedRollOffset = 0;
+
+            // 上一帧的手部 roll，用于计算增量
+            let lastHandRoll = null;
+
+            // UI 元素
+            const loadingScreen = document.getElementById('loadingScreen');
+            const loadingText = document.getElementById('loadingText');
+            const statusIndicator = document.getElementById('statusIndicator');
+            const statusText = document.getElementById('statusText');
+            const gestureHint = document.getElementById('gestureHint');
+
+            // ============================================================
+            // 2. Three.js 场景初始化
+            // ============================================================
+
+            function initScene() {
+                scene = new THREE.Scene();
+                scene.background = new THREE.Color(0x08080a);
+
+                // 相机：始终 lookAt 星球中心（原点）
+                camera = new THREE.PerspectiveCamera(
+                    48,
+                    window.innerWidth / window.innerHeight,
+                    0.1,
+                    200
+                );
+                // 初始位置：稍微偏上一点，更有立体感
+                const initDist = BASE_DISTANCE;
+                camera.position.set(0, initDist * 0.25, initDist);
+                camera.lookAt(0, 0, 0);
+
+                // 渲染器
+                renderer = new THREE.WebGLRenderer({
+                    antialias: true,
+                    alpha: false,
+                    powerPreference: 'high-performance'
+                });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.0;
+                document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+                clock = new THREE.Clock();
+
+                // 窗口尺寸变化
+                window.addEventListener('resize', onWindowResize, { passive: true });
+            }
+
+            function onWindowResize() {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+
+            // ============================================================
+            // 3. 星球粒子系统（灰色球体 + 球面聚集）
+            // ============================================================
+
+            function createSphereParticles() {
+                const geometry = new THREE.BufferGeometry();
+                const positions = new Float32Array(SPHERE_PARTICLE_COUNT * 3);
+                const colors = new Float32Array(SPHERE_PARTICLE_COUNT * 3);
+                const sizes = new Float32Array(SPHERE_PARTICLE_COUNT);
+
+                for (let i = 0; i < SPHERE_PARTICLE_COUNT; i++) {
+                    // 球面均匀采样（避免极点聚集）
+                    const u = Math.random();
+                    const v = Math.random();
+                    const theta = 2 * Math.PI * u;
+                    const phi = Math.acos(2 * v - 1);
+
+                    const onSurface = Math.random() < SPHERE_SURFACE_RATIO;
+
+                    let radius;
+                    if (onSurface) {
+                        // 球面附近：半径在 0.96R ~ 1.04R 之间，形成明显的球面壳层
+                        radius = SPHERE_RADIUS * (0.96 + Math.random() * 0.08);
+                    } else {
+                        // 球内部/外部散落粒子，增加体积感
+                        radius = SPHERE_RADIUS * (0.3 + Math.random() * 0.95);
+                    }
+
+                    const x = radius * Math.sin(phi) * Math.cos(theta);
+                    const y = radius * Math.sin(phi) * Math.sin(theta);
+                    const z = radius * Math.cos(phi);
+
+                    positions[i * 3] = x;
+                    positions[i * 3 + 1] = y;
+                    positions[i * 3 + 2] = z;
+
+                    // 颜色：灰色调，球面粒子稍亮
+                    const brightness = onSurface
+                        ? 0.50 + Math.random() * 0.30
+                        : 0.18 + Math.random() * 0.22;
+
+                    // 轻微色偏：让灰色有冷/暖变化
+                    const tint = Math.random() * 0.06 - 0.03;
+                    colors[i * 3] = brightness + tint * 0.5;
+                    colors[i * 3 + 1] = brightness;
+                    colors[i * 3 + 2] = brightness - tint * 0.5;
+
+                    // 粒子大小
+                    sizes[i] = onSurface
+                        ? 0.045 + Math.random() * 0.055
+                        : 0.025 + Math.random() * 0.035;
+                }
+
+                geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+                // 自定义 ShaderMaterial：实现明亮的大粒子、距离衰减、加法混合
+                const material = new THREE.ShaderMaterial({
+                    uniforms: {
+                        uPixelRatio: { value: renderer.getPixelRatio() },
+                        uTime: { value: 0 }
+                    },
+                    vertexShader: `
+                        attribute float size;
+                        attribute vec3 color;
+                        varying vec3 vColor;
+                        varying float vAlpha;
+                        uniform float uPixelRatio;
+                        uniform float uTime;
+
+                        void main() {
+                            vColor = color;
+
+                            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+
+                            // 距离衰减：近大远小
+                            float dist = -mvPosition.z;
+                            float attenuation = 1.0 / (1.0 + dist * 0.06);
+
+                            // 基础大小 + 呼吸微动
+                            float pulse = 0.85 + 0.15 * sin(uTime * 1.2 + position.x * 2.0 + position.y * 1.7);
+
+                            gl_PointSize = size * uPixelRatio * attenuation * 22.0 * pulse;
+                            gl_Position = projectionMatrix * mvPosition;
+
+                            // 透明度：远端粒子略淡
+                            vAlpha = clamp(attenuation * 1.2, 0.15, 1.0);
+                        }
+                    `,
+                    fragmentShader: `
+                        varying vec3 vColor;
+                        varying float vAlpha;
+
+                        void main() {
+                            // 圆形软粒子
+                            vec2 cxy = 2.0 * gl_PointCoord - 1.0;
+                            float r = dot(cxy, cxy);
+                            if (r > 1.0) discard;
+
+                            // 径向渐变：中心亮，边缘淡出
+                            float alpha = (1.0 - r * r) * 0.9 + 0.1;
+                            alpha *= vAlpha;
+
+                            // 轻微高光核心
+                            float core = smoothstep(0.6, 0.0, r);
+                            vec3 finalColor = vColor + core * 0.25;
+
+                            gl_FragColor = vec4(finalColor, alpha);
+                        }
+                    `,
+                    transparent: true,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                    depthTest: true
+                });
+
+                spherePoints = new THREE.Points(geometry, material);
+                scene.add(spherePoints);
+            }
+
+            // ============================================================
+            // 4. 星环粒子系统（两层白色发光环）
+            // ============================================================
+
+            function createRingParticles() {
+                ringGroup = new THREE.Group();
+
+                // 两层星环：内环和外环，略微倾斜
+                const ringConfigs = [
+                    { inner: RING_INNER_RADIUS, outer: RING_OUTER_RADIUS, count: RING_PARTICLE_COUNT, tilt: 0.12, sizeScale: 1.0 },
+                    { inner: RING_INNER_RADIUS + 0.9, outer: RING_OUTER_RADIUS + 0.7, count: Math.floor(RING_PARTICLE_COUNT * 0.7), tilt: -0.18, sizeScale: 0.8 }
+                ];
+
+                ringConfigs.forEach(cfg => {
+                    const geometry = new THREE.BufferGeometry();
+                    const positions = new Float32Array(cfg.count * 3);
+                    const colors = new Float32Array(cfg.count * 3);
+                    const sizes = new Float32Array(cfg.count);
+
+                    for (let i = 0; i < cfg.count; i++) {
+                        // 环形均匀分布：使用 sqrt 采样避免内侧过密
+                        const t = Math.random();
+                        const radius = Math.sqrt(
+                            cfg.inner * cfg.inner * (1 - t) + cfg.outer * cfg.outer * t
+                        );
+
+                        const angle = Math.random() * Math.PI * 2;
+
+                        // 轻微厚度，形成 3D 感
+                        const thickness = (Math.random() - 0.5) * RING_THICKNESS * 2;
+
+                        // 圆柱坐标 → 直角坐标
+                        const x = Math.cos(angle) * radius;
+                        const z = Math.sin(angle) * radius;
+
+                        // 应用倾斜（绕 X 轴旋转）
+                        const cosT = Math.cos(cfg.tilt);
+                        const sinT = Math.sin(cfg.tilt);
+
+                        const y = thickness * cosT - z * sinT;
+                        const z2 = thickness * sinT + z * cosT;
+
+                        positions[i * 3] = x;
+                        positions[i * 3 + 1] = y;
+                        positions[i * 3 + 2] = z2;
+
+                        // 颜色：白色，略带冷/暖微差
+                        const warmth = Math.random() * 0.08;
+                        colors[i * 3] = 0.92 + warmth;
+                        colors[i * 3 + 1] = 0.94;
+                        colors[i * 3 + 2] = 0.98 - warmth;
+
+                        // 粒子大小：白色大亮点
+                        sizes[i] = (0.04 + Math.random() * 0.06) * cfg.sizeScale;
+                    }
+
+                    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                    geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+                    const material = new THREE.ShaderMaterial({
+                        uniforms: {
+                            uPixelRatio: { value: renderer.getPixelRatio() },
+                            uTime: { value: 0 }
+                        },
+                        vertexShader: `
+                            attribute float size;
+                           
